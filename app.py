@@ -15,7 +15,7 @@ import importlib
 
 import sources
 
-APP_CODE_VERSION = 107
+APP_CODE_VERSION = 108
 if getattr(sources, "CODE_VERSION", None) != APP_CODE_VERSION:
     # Streamlit Cloud can keep an old copy of sources.py in memory after an update.
     sources = importlib.reload(sources)
@@ -270,6 +270,14 @@ st.markdown("""
             border-radius:8px;padding:.55rem .8rem;margin:.1rem 0 .3rem;color:#fff;font-size:.92rem}
 .brk-banner b{font:800 .7rem 'Courier New',monospace;letter-spacing:.18em;color:#ff6b5e;white-space:nowrap}
 .brk-banner .dot{width:9px;height:9px;flex:none;border-radius:50%;background:#ff3b30;animation:brkpulse 1.6s infinite}
+.nw-box{border:1px solid #3a3426;border-left:3px solid #c4544a;border-radius:8px;padding:.6rem .8rem .5rem;margin:.6rem 0 .4rem;background:#12110e}
+.nw-k{font:800 .7rem 'Courier New',monospace;letter-spacing:.18em;color:#e0675c;margin-bottom:.2rem}
+.nw-row{display:block;text-decoration:none!important;padding:.42rem 0;border-bottom:1px solid rgba(200,169,110,.15)}
+.nw-row:last-of-type{border-bottom:none}
+.nw-t{display:block;color:#f1e4c8!important;font-family:Georgia,serif;font-size:.98rem;line-height:1.3}
+.nw-row:hover .nw-t{text-decoration:underline}
+.nw-m{display:block;font:.68rem 'Courier New',monospace;letter-spacing:.06em;color:#c8a96e;margin-top:.15rem}
+.nw-foot{font-size:.68rem;opacity:.5;margin-top:.25rem}
 .ex-row{display:flex;gap:.7rem;align-items:flex-start;margin-top:.4rem}
 .ex-hero{position:relative;height:330px;margin:-.2rem -.2rem .5rem;border-radius:8px;overflow:hidden;background:#000 center/cover no-repeat}
 .ex-hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 25%,rgba(0,0,0,.6) 55%,rgba(0,0,0,.95))}
@@ -418,8 +426,12 @@ def cached_pool(v=APP_CODE_VERSION):    # version in the key: an update throws o
     import json
     from datetime import date
     try:
-        with open(os.path.join(os.path.dirname(__file__), "data", "top_secret_pool.json")) as f:
-            saved = json.load(f)
+        try:      # the server stays up for weeks between updates: prefer the copy GitHub refreshed today
+            saved = sources.requests.get("https://raw.githubusercontent.com/michaelgcorn-sys/Archivehunter/main/data/"
+                                         "top_secret_pool.json", timeout=10).json()
+        except Exception:
+            with open(os.path.join(os.path.dirname(__file__), "data", "top_secret_pool.json")) as f:
+                saved = json.load(f)
         age = (date.today() - date.fromisoformat(saved["made"])).days
         if saved.get("docs") and age <= 7:
             return saved["docs"]
@@ -2151,7 +2163,7 @@ def ufo_box():
         if view == "🆕 Most recent batch":
             npg = ss.get("ufo_new_page", 0)
             with st.container(horizontal=True, vertical_alignment="center", key="ufo-new-head"):
-                st.markdown(f'<div class="exp-sub">🆕 MOST RECENT BATCH · RELEASED NOV 20, 2026 · {len(new_ids)} files</div>',
+                st.markdown(f'<div class="exp-sub">🆕 MOST RECENT BATCH · {len(new_ids)} files</div>',
                             unsafe_allow_html=True)
                 st.button("🔄 Show more", key="ufo-new-more", type="tertiary",
                           on_click=lambda: ss.__setitem__("ufo_new_page", ss.get("ufo_new_page", 0) + 1))
@@ -2331,15 +2343,69 @@ def _exhibit_go(kind, ref):
 
 
 # ── Breaking: the latest war.gov UFO drop, as a front page of its own ─────────────────────────────────────────────
-BREAKING_TOP = ["DOW-UAP-D191", "DOW-UAP-D206", "DOW-UAP-PR168", "DOW-UAP-D205", "DOW-UAP-D192"]
-BREAKING_GROUPS = [
-    ("✈", "The 1957 wave", "Air Force intelligence reports from the autumn the sky seemed full: Levelland, White Sands, a landed craft in Nebraska, and sightings from Japan to Peru.", lambda r: "Air Intelligence" in r["title"]),
-    ("🏛", "The Harry Reid files", "How the Pentagon's secret advanced-aerospace program began: the DIA contract, the Bigelow Aerospace report and the senator's letters, 2008–2010.", lambda r: any(k in r["title"] for k in ("AAWSAP", "AATIP", "BAASS", "Reid"))),
-    ("🕵", "CIA, 1952: the saucer summer", "The CIA scrambles after a wave of reports and a White House question, and its director wonders about psychological warfare.", lambda r: r["agency"] == "CIA"),
-    ("📁", "California cold cases, 1949–1966", "Project Blue Book records, including the sighting by Lockheed's Kelly Johnson.", lambda r: "Unresolved UAP Report" in r["title"]),
-    ("🎥", "New military video", "Infrared and camera footage from U.S. Central Command, 2020–2026, including footage from this year.", lambda r: r.get("type") == "VID"),
-    ("📡", "A 2023 radar mystery", "Eight radar hits that may have been one very fast object.", lambda r: "Radar" in r["title"]),
-]
+def _num(r):
+    m = re.search(r"-UAP-[A-Z]*?(\d+)", r.get("title", ""))
+    return int(m.group(1)) if m else -1
+
+
+# One entry per war.gov release: what leads the page and how the files are grouped. A release without an entry still
+# gets a page (newest files first, grouped by agency), so a new batch shows up on its own before it is curated.
+RELEASES = {
+    "2026-11-20": dict(
+        n="eighth",
+        banner="43 files, from Levelland to Kelly Johnson.",
+        deck=("The Air Force's investigation of the famous Levelland sightings, a \"flying saucer\" reported by Lockheed's "
+              "legendary engineer Kelly Johnson, two jet pilots chasing a radar target over Japan, the Harry Reid letters "
+              "behind the Pentagon's secret advanced-aerospace program, and military video shot as recently as 2026."),
+        top=["DOW-UAP-D191", "DOW-UAP-D206", "DOW-UAP-PR168", "DOW-UAP-D205", "DOW-UAP-D192"],
+        groups=[
+            ("✈", "The 1957 wave", "Air Force intelligence reports from the autumn the sky seemed full: Levelland, White Sands, a landed craft in Nebraska, and sightings from Japan to Peru.", lambda r: "Air Intelligence" in r["title"]),
+            ("🏛", "The Harry Reid files", "How the Pentagon's secret advanced-aerospace program began: the DIA contract, the Bigelow Aerospace report and the senator's letters, 2008–2010.", lambda r: any(k in r["title"] for k in ("AAWSAP", "AATIP", "BAASS", "Reid"))),
+            ("🕵", "CIA, 1952: the saucer summer", "The CIA scrambles after a wave of reports and a White House question, and its director wonders about psychological warfare.", lambda r: r["agency"] == "CIA"),
+            ("📁", "California cold cases, 1949–1966", "Project Blue Book records, including the sighting by Lockheed's Kelly Johnson.", lambda r: "Unresolved UAP Report" in r["title"]),
+            ("🎥", "New military video", "Infrared and camera footage from U.S. Central Command, 2020–2026.", lambda r: r.get("type") == "VID"),
+            ("📡", "A 2023 radar mystery", "Eight radar hits that may have been one very fast object.", lambda r: "Radar" in r["title"]),
+        ]),
+    "2026-12-11": dict(
+        n="ninth",
+        banner="81 files, from the 1952 Washington, D.C. sightings to FAA pilot reports.",
+        deck=("The summer of 1952, when unknown targets on radar over Washington, D.C. led to the Air Force's largest press "
+              "conference since World War II, with audio, Project Blue Book case files and Air Force intelligence reports. "
+              "Plus a 2026 memo from the Pentagon's UFO office, Navy aviation hazard reports over the Atlantic, FAA "
+              "pilot reports from 2015 to 2024, and two files from the George W. Bush Library."),
+        top=[lambda r: r.get("type") == "AUD", lambda r: "Samford" in r["title"] or "Press Conference" in r["title"],
+             "DOW-UAP-D276", lambda r: ufo_code(r).startswith("FAA"), lambda r: 268 <= _num(r) <= 275],
+        groups=[
+            ("🏛", "Washington, D.C., summer 1952", "Radar at the capital's airports tracked unknown targets on back-to-back weekends in July 1952, and the Air Force called a Pentagon press conference to explain. Audio, the press-conference transcript, case files and intelligence reports.", lambda r: ufo_year(r) == "1952" or r.get("type") == "AUD"),
+            ("✈", "Navy aviation hazard reports, 2013–2019", "Navy aircrews report hazards over the Atlantic Ocean.", lambda r: ufo_code(r).startswith("DOW") and 268 <= _num(r) <= 275),
+            ("🛩", "FAA SkyWatch reports, 2015–2024", "Sightings logged with the Federal Aviation Administration, from the Atlantic to Washington, Virginia, Vermont, Arizona, California and Florida.", lambda r: ufo_code(r).startswith("FAA")),
+            ("📄", "The Pentagon UFO office's 2026 memo", "AARO's memorandum on a 2005 \"smoke object\" at a national security site.", lambda r: ufo_code(r) == "DOW-UAP-D276"),
+            ("🇺🇸", "From the George W. Bush Library", "Two files held by the National Archives.", lambda r: "Archives" in r["agency"] or "NARA" in r["agency"]),
+        ]),
+}
+
+
+def _rel_iso(d):
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{2,4})$", str(d or "").strip())
+    if not m:
+        return ""
+    y = int(m.group(3))
+    return f"{y + 2000 if y < 100 else y:04d}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+
+
+def latest_release():
+    """ISO date of the newest war.gov release in the data (e.g. '2026-12-11')."""
+    ds = [_rel_iso(r.get("releaseDate")) for r in ufo_records(APP_CODE_VERSION)]
+    ds = [d for d in ds if d]
+    return max(ds) if ds else ""
+
+
+def release_conf(iso):
+    conf = dict(RELEASES.get(iso, {}))
+    conf.setdefault("n", "latest")
+    conf.setdefault("top", [])
+    conf.setdefault("groups", [])
+    return conf
 
 
 def ufo_code(r):
@@ -2349,9 +2415,6 @@ def ufo_code(r):
 
 def ufo_hook(r):
     return UFO_HOOKS.get(r["id"]) or UFO_CODE_HOOKS.get(ufo_code(r))
-
-
-BREAKING_DATES = {"11/20/26", "11/20/2026"}
 
 
 def ufo_year(r):
@@ -2372,9 +2435,10 @@ def ufo_extra_by_code(v=APP_CODE_VERSION):
 
 
 def breaking_records():
-    recs = [r for r in ufo_records(APP_CODE_VERSION) if str(r.get("releaseDate")) in BREAKING_DATES]
+    iso = latest_release()
+    recs = [r for r in ufo_records(APP_CODE_VERSION) if _rel_iso(r.get("releaseDate")) == iso]
     order = {c: i for i, c in enumerate(UFO_NEW_FEATURED)}
-    return sorted(recs, key=lambda r: (order.get(ufo_code(r), 999), r["title"]))
+    return sorted(recs, key=lambda r: (order.get(ufo_code(r), 999), 0 if ufo_hook(r) else 1, r["title"]))
 
 
 def _brk_set(k):
@@ -2423,48 +2487,99 @@ def breaking_tab():
     if not recs:
         st.info("No recent batch to show. Check the UFO Files on the Search tab.")
         return
+    iso = latest_release()
+    conf = release_conf(iso)
+    from datetime import date
+    nice = date.fromisoformat(iso).strftime("%B %-d, %Y").upper() if iso else ""
     by_code = {ufo_code(r): r for r in recs}
     years = sorted(int(ufo_year(r)) for r in recs if ufo_year(r))
-    n_cia = sum(1 for r in recs if r["agency"] == "CIA")
-    n_57 = sum(1 for r in recs if ufo_year(r) == "1957")
+    agencies = sorted({r["agency"] for r in recs if r.get("agency")})
+    media = sum(1 for r in recs if r.get("type") in ("VID", "AUD", "IMG"))
     stats = (f'<div><b>{len(recs)}</b><span>new files</span></div>'
              + (f'<div><b>{years[0]}–{years[-1]}</b><span>years covered</span></div>' if years else "")
-             + f'<div><b>{n_57}</b><span>from the 1957 wave</span></div>'
-             + f'<div><b>{n_cia}</b><span>from the CIA</span></div>')
+             + f'<div><b>{len(agencies)}</b><span>agenc{"y" if len(agencies) == 1 else "ies"}</span></div>'
+             + (f'<div><b>{media}</b><span>audio, video & images</span></div>' if media else ""))
+    deck = conf.get("deck") or (f"{len(recs)} newly released files from " + ", ".join(agencies) + ".")
     st.markdown(
-        '<div class="brk-hero"><div class="brk-live"><span class="dot"></span>MOST RECENT BATCH · RELEASED NOVEMBER 20, 2026</div>'
+        f'<div class="brk-hero"><div class="brk-live"><span class="dot"></span>MOST RECENT BATCH · RELEASED {nice}</div>'
         f'<div class="brk-h1">The Pentagon’s most recent batch of UFO files</div>'
-        '<div class="brk-deck">The eighth release from war.gov/UFO: the Air Force\'s investigation of the famous Levelland '
-        'sightings, a "flying saucer" reported by Lockheed\'s legendary engineer Kelly Johnson, two jet pilots chasing a radar '
-        'target over Japan, the Harry Reid letters behind the Pentagon\'s secret advanced-aerospace program, and military '
-        'video shot as recently as 2026.</div>'
+        f'<div class="brk-deck">The {html.escape(conf["n"])} release from war.gov/UFO: {html.escape(deck)}</div>'
         f'<div class="brk-stats">{stats}</div></div>', unsafe_allow_html=True)
+    # the lead stories: the release's own picks, else the files with headlines, else audio/video first
+    top, used = [], set()
+    for t in conf["top"]:
+        r = by_code.get(t) if isinstance(t, str) else next((x for x in recs if x["id"] not in used and t(x)), None)
+        if r and r["id"] not in used:
+            top.append(r)
+            used.add(r["id"])
+    for r in sorted(recs, key=lambda x: (0 if ufo_hook(x) else 1, 0 if x.get("type") in ("AUD", "VID") else 1)):
+        if len(top) >= 5:
+            break
+        if r["id"] not in used:
+            top.append(r)
+            used.add(r["id"])
     st.markdown('<div class="brk-sec">🔥 THE BIG FIVE</div>', unsafe_allow_html=True)
-    for n, code in enumerate([c for c in BREAKING_TOP if c in by_code], 1):
+    for n, r in enumerate(top[:5], 1):
         st.markdown(f'<div class="brk-num">{n:02d}</div>', unsafe_allow_html=True)
-        _brk_item(by_code[code], f"top{n}", big=True)
+        _brk_item(r, f"top{n}", big=True)
     st.markdown(f'<div class="brk-sec">🗂 EVERYTHING IN THE DROP · {len(recs)} FILES</div>', unsafe_allow_html=True)
+    groups = list(conf["groups"]) or [("🏛", a, "", (lambda r, a=a: r.get("agency") == a)) for a in agencies]
     shown = set()
-    for icon, name, blurb, test in BREAKING_GROUPS:
+    for icon, name, blurb, test in groups:
         items = [r for r in recs if test(r) and r["id"] not in shown]
         if not items:
             continue
         shown.update(r["id"] for r in items)
         with st.expander(f"{icon}  {name} · {len(items)}"):
-            st.markdown(f'<div class="intro">{html.escape(blurb)}</div>', unsafe_allow_html=True)
-            for r in items:
+            if blurb:
+                st.markdown(f'<div class="intro">{html.escape(blurb)}</div>', unsafe_allow_html=True)
+            for r in items[:60]:
                 _brk_item(r, f"g{r['id']}")
     rest = [r for r in recs if r["id"] not in shown]
     if rest:
         with st.expander(f"📎  Other files · {len(rest)}"):
-            for r in rest:
+            for r in rest[:60]:
                 _brk_item(r, f"o{r['id']}")
-    st.caption("Source: Department of War, war.gov/UFO, release of November 20, 2026. Summaries and headlines are Archive "
-               "Hunter's, written from each file's own text; witness accounts are what was reported, not verified findings.")
+    st.caption(f"Source: Department of War, war.gov/UFO, release of {nice.title()}. Headlines and summaries marked as "
+               "Archive Hunter's are written from each file's own text; otherwise the description is the government's. "
+               "Witness accounts are what was reported, not verified findings.")
 
 
 def _go_breaking():
     ss.main_tabs = TAB_BREAKING
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def latest_news(v=APP_CODE_VERSION):
+    """Recent headlines about secret records (data/news.json, rebuilt every 6 hours by GitHub Actions). On a server
+    that stays up for weeks the file on disk goes stale, so read the newest copy from GitHub first."""
+    import json
+    try:
+        r = sources.requests.get("https://raw.githubusercontent.com/michaelgcorn-sys/Archivehunter/main/data/news.json",
+                                 timeout=8)
+        if r.status_code == 200:
+            return r.json()
+    except Exception:
+        pass
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "data", "news.json")) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def news_box():
+    items = (latest_news(APP_CODE_VERSION) or {}).get("items") or []
+    if not items:
+        return
+    rows = "".join(
+        f'<a class="nw-row" href="{html.escape(x["url"])}" target="_blank" rel="noopener">'
+        f'<span class="nw-t">{html.escape(x["title"])}</span>'
+        f'<span class="nw-m">{html.escape(x.get("outlet") or "")} · {html.escape(x.get("date") or "")}</span></a>'
+        for x in items[:5])
+    st.markdown(f'<div class="nw-box"><div class="nw-k">📰 LATEST DECLASSIFIED NEWS</div>{rows}'
+                '<div class="nw-foot">Headlines from the past week about secret records, updated every few hours. '
+                'Links open the news outlet.</div></div>', unsafe_allow_html=True)
 
 
 def todays_exhibit():
@@ -2560,9 +2675,10 @@ with tab_search:
 
     ss.setdefault("qbox", "")
     if not ss.get("status"):
+        _conf = release_conf(latest_release())
+        _line = _conf.get("banner") or f"{len(breaking_records())} new files."
         st.markdown('<div class="brk-banner"><span class="dot"></span><b>MOST RECENT BATCH</b>'
-                    '<span>The Pentagon’s latest UFO release: 43 files, from Levelland to Kelly Johnson.</span></div>',
-                    unsafe_allow_html=True)
+                    f'<span>The Pentagon’s latest UFO release: {html.escape(_line)}</span></div>', unsafe_allow_html=True)
         st.button("🆕 See the most recent batch →", key="brk-go", on_click=_go_breaking, type="tertiary")
     _sw = st.container(key="searchwrap")
     with _sw, st.form("search", border=False):
@@ -2601,6 +2717,7 @@ with tab_search:
                 todays_exhibit()
         with right:
             _popular("🔥 Popular searches")
+            news_box()
             on_this_day_card()
             _archive_picker()
             saved_files()
@@ -2608,6 +2725,7 @@ with tab_search:
         _popular("🔥 Popular · swipe →")
         if not st.query_params.get("doc"):
             todays_exhibit()
+        news_box()
         _archive_picker()
         saved_files()
 
@@ -2941,4 +3059,4 @@ st.button("📱 Switch to phone layout" if WIDE else "🖥 Switch to desktop lay
           on_click=_set_view, args=("phone" if WIDE else "desktop",), type="tertiary")
 st.markdown('<div class="q-label">FOUND SOMETHING GOOD? PASS IT ON</div>', unsafe_allow_html=True)
 share_site_button()
-st.markdown('<div class="ver">Version 107 · Archive Hunter 2.0 · updated Oct 11, 2026</div>', unsafe_allow_html=True)
+st.markdown('<div class="ver">Version 108 · Archive Hunter 2.0 · updated Oct 11, 2026</div>', unsafe_allow_html=True)
