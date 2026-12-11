@@ -18,7 +18,13 @@ QUERIES = ['declassified documents', 'declassification', '"classified documents"
            '"National Archives" release records', 'reclassified OR "classified information" ruling']
 KEEP = re.compile(r"(?i)declassif|classified|unseal|secret (?:file|document|record)|files? release|release[sd]? .{0,30}files"
                   r"|UFO|UAP|JFK files|RFK|MLK files|Epstein files|National Archives|FOIA|redact")
-DROP = re.compile(r"(?i)classified ads?\b|classifieds|horoscope|recipe|stock|crypto|nfl|nba|draft pick|coupon")
+DROP = re.compile(r"(?i)classified ads?\b|classifieds|horoscope|recipe|stock|crypto|nfl|nba|draft pick|coupon|^watch:|^live:|podcast")
+TOPICS = [("epstein", r"epstein"), ("ufo", r"\bUFO|\bUAP|alien|flying saucer"), ("jfk", r"\bJFK\b|Kennedy|Oswald"),
+          ("rfk", r"\bRFK\b"), ("mlk", r"\bMLK\b|King Jr"), ("cia", r"\bCIA\b"), ("fbi", r"\bFBI\b")]
+
+
+def topic(t):
+    return next((k for k, rx in TOPICS if re.search(rx, t, re.I)), "other")
 GOOD = {"Associated Press", "AP News", "Reuters", "The New York Times", "The Washington Post", "NPR", "CBS News", "NBC News",
         "ABC News", "CNN", "Fox News", "Politico", "Axios", "The Hill", "NewsNation", "Bloomberg", "The Wall Street Journal",
         "Los Angeles Times", "USA Today", "PBS", "BBC", "The Guardian", "Newsweek", "Time", "Military.com", "Defense News",
@@ -55,10 +61,14 @@ def key(t):
 
 
 items.sort(key=lambda x: (x["outlet"] in GOOD, x["ts"]), reverse=True)
-picked = []
+picked, per_topic = [], {}
 for x in items:
-    if any(len(key(x["title"]) & key(p["title"])) >= max(3, len(key(x["title"])) // 2) for p in picked):
+    if any(len(key(x["title"]) & key(p["title"])) >= max(2, len(key(x["title"])) // 3) for p in picked):
         continue                                   # same story from another outlet
+    tp = topic(x["title"])
+    if per_topic.get(tp, 0) >= (1 if tp in ("epstein",) else 2):
+        continue                                   # keep a mix of stories, not five takes on one
+    per_topic[tp] = per_topic.get(tp, 0) + 1
     picked.append(x)
     if len(picked) == 5:
         break
